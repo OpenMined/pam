@@ -1,11 +1,15 @@
 # PAM - Pi Agents Mixed
 
-![Pam capability dial](./assets/demo2.webp)
+[![npm](https://img.shields.io/npm/v/%40madhavajay%2Fpam?logo=npm&label=npm)](https://www.npmjs.com/package/@madhavajay/pam)
+[![CI](https://github.com/madhavajay/pam/actions/workflows/ci.yml/badge.svg)](https://github.com/madhavajay/pam/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
+
+![Pam capability dial](https://raw.githubusercontent.com/madhavajay/pam/main/assets/demo2.webp)
 
 Pam is an extension for the [Pi coding harness](https://pi.dev/) that AMPLIFIES your coding experience so you can turn it up to 11.
 The dial is inspired by [Amp Code](https://ampcode.com/)'s [The Dial](https://ampcode.com/news/the-dial).
 
-![Pi](./assets/pi.png)
+![Pi](https://raw.githubusercontent.com/madhavajay/pam/main/assets/pi.png)
 
 It provides an Agent <-> Oracle MoA (mixture of agents) that keeps your primary work on the faster agent and uses the smarter, slower oracle as a tool for second opinions.
 
