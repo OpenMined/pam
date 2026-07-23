@@ -242,3 +242,22 @@ Remove it with:
 ```sh
 pi remove npm:@madhavajay/pam
 ```
+
+## Contributing
+
+PRs, issues, and feature requests are all very welcome!
+
+- **Found a bug?** [Open an issue](https://github.com/madhavajay/pam/issues) with your Pi version, `pi -p '/pam show'` output, and what you expected.
+- **Want a feature?** [Start an issue](https://github.com/madhavajay/pam/issues) describing the use case — mode ideas, syntax sugar, new aliases, provider chains, anything.
+- **Want to hack on it?** Clone, `npm install`, then `pi install ./` for an in-place dev install — edits apply immediately. Run `npm run check` (typecheck + tests) before opening a PR.
+
+```sh
+git clone https://github.com/madhavajay/pam.git
+cd pam
+npm install
+npm run check
+pi install ./
+```
+
+Good first contributions: new built-in model aliases, default chains for more providers, and TUI polish on the dial.
+
