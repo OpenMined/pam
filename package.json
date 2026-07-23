@@ -30,7 +30,7 @@
     "extensions": [
       "./index.ts"
     ],
-    "image": "https://raw.githubusercontent.com/madhavajay/pam/main/assets/portrait.jpg"
+    "image": "https://raw.githubusercontent.com/madhavajay/pam/main/assets/banner.jpg"
   },
   "files": [
     "index.ts",
