@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Pam Works</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --panel: #161a23;
+    --panel2: #1c2130;
+    --text: #d7dce5;
+    --muted: #8b93a7;
+    --accent: #7aa2f7;
+    --low: #9ece6a;
+    --medium: #e0af68;
+    --high: #f7768e;
+    --ultra: #bb9af7;
+    --code-bg: #11141c;
+    --border: #2a3040;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.65 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 24px 96px; }
+  h1 { font-size: 2.2rem; margin: 0 0 8px; }
+  h1 span.low { color: var(--low); } h1 span.medium { color: var(--medium); }
+  h1 span.high { color: var(--high); } h1 span.ultra { color: var(--ultra); }
+  .subtitle { color: var(--muted); margin-bottom: 40px; font-size: 1.05rem; }
+  h2 {
+    font-size: 1.45rem; margin: 56px 0 12px; padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  h2 .step {
+    display: inline-block; background: var(--accent); color: #0b0d12;
+    border-radius: 6px; font-size: .85rem; font-weight: 700;
+    padding: 2px 9px; margin-right: 10px; vertical-align: 2px;
+  }
+  h3 { font-size: 1.1rem; margin: 28px 0 8px; color: var(--accent); }
+  p, li { color: var(--text); }
+  .muted { color: var(--muted); }
+  code {
+    background: var(--code-bg); border: 1px solid var(--border);
+    border-radius: 4px; padding: 1px 6px; font-size: .88em;
+    font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px 18px; overflow-x: auto;
+    font-size: .84rem; line-height: 1.55;
+  }
+  pre code { background: none; border: none; padding: 0; font-size: inherit; }
+  .k { color: var(--ultra); } .s { color: var(--low); } .f { color: var(--accent); }
+  .c { color: var(--muted); font-style: italic; } .n { color: var(--medium); }
+  table {
+    width: 100%; border-collapse: collapse; margin: 16px 0; font-size: .92rem;
+  }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .flow {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 20px 24px; margin: 20px 0;
+    font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: .82rem; line-height: 1.7; overflow-x: auto; white-space: pre;
+    color: var(--text);
+  }
+  .flow b { color: var(--accent); font-weight: 600; }
+  .flow em { color: var(--medium); font-style: normal; }
+  .callout {
+    background: var(--panel2); border-left: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0; padding: 12px 18px; margin: 18px 0;
+    font-size: .95rem;
+  }
+  .callout.key { border-left-color: var(--medium); }
+  .who {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 18px 0;
+  }
+  .who > div {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px 18px;
+  }
+  .who h4 { margin: 0 0 8px; font-size: .95rem; }
+  .who .pi h4 { color: var(--low); } .who .pam h4 { color: var(--ultra); }
+  .who ul { margin: 0; padding-left: 18px; font-size: .88rem; }
+  .who li { margin: 3px 0; }
+  @media (max-width: 640px) { .who { grid-template-columns: 1fr; } }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>How Pam Works <span class="low">low</span> · <span class="medium">medium</span> · <span class="high">high</span> · <span class="ultra">ultra</span></h1>
+<p class="subtitle">
+A code walkthrough of Pam — a Pi extension that recreates Amp's capability dial —
+from the moment Pi loads <code>index.ts</code> to the moment two different models
+answer inside a single agent turn.
+</p>
+
+<div class="callout key">
+<strong>The one-sentence version:</strong> Pam never runs the agent loop itself.
+It <em>steers</em> Pi — swapping which model Pi uses, injecting mode instructions
+into the system prompt, and registering one extra tool (<code>pam_oracle</code>)
+that makes its own side-channel LLM call to a <em>different</em> model when the
+agent asks for a second opinion.
+</div>
+
+<h2><span class="step">0</span>The pieces</h2>
+<p>Two source files, one settings file:</p>
+<table>
+<tr><th>File</th><th>Role</th></tr>
+<tr><td><code>index.ts</code></td><td>The Pi extension. Registers the <code>/pam</code> command, the <code>Ctrl+S</code> shortcut, the <code>pam_oracle</code> tool, event handlers, and the three TUI overlay components (dial, settings menu, model picker).</td></tr>
+<tr><td><code>settings.ts</code></td><td>Pure logic: mode definitions, settings load/save/validation, display-name mapping, mode inference. No Pi imports — this is what the test suite covers.</td></tr>
+<tr><td><code>settings.json</code></td><td>Bundled read-only defaults. User edits live in <code>~/.pi/agent/pam-settings.json</code> instead, so they survive package updates.</td></tr>
+</table>
+
+<p>Each of the four modes is a <code>PamMode</code>: a pair of <code>ModelChoice</code>s
+(one for the <em>agent</em>, one for the <em>oracle</em>), a color, and an
+instruction paragraph that gets appended to the system prompt while the mode is active:</p>
+
+<pre><code><span class="k">type</span> ModelChoice = {
+  ids: <span class="k">readonly</span> <span class="k">string</span>[];  <span class="c">// primary model id + ordered fallbacks, e.g.</span>
+                            <span class="c">// ["alex/gpt-5.6-sol", "alex/openrouter/openai/gpt-5.6-sol"]</span>
+  display: <span class="k">string</span>;         <span class="c">// "GPT-5.6 Sol"</span>
+  thinking: ThinkingLevel;  <span class="c">// "minimal" | "low" | ... | "max"</span>
+};
+
+<span class="k">type</span> PamMode = {
+  name: <span class="s">"low"</span> | <span class="s">"medium"</span> | <span class="s">"high"</span> | <span class="s">"ultra"</span>;
+  agent: ModelChoice;   <span class="c">// who does the work</span>
+  oracle: ModelChoice;  <span class="c">// who gives second opinions</span>
+  instructions: <span class="k">string</span>; <span class="c">// appended to the system prompt each turn</span>
+  ...
+};</code></pre>
+
+<p class="muted">All model ids are <code>alex/*</code> routes — Pam is built to sit on top of
+<a href="https://madhavajay.github.io/alex/">Alex</a>, the local proxy that exposes
+Anthropic, OpenAI, Kimi, Gemini, Grok and OpenRouter models behind one uniform catalog.
+That is what lets one dial mix vendors: low can be GLM while ultra is Claude.</p>
+
+<h2><span class="step">1</span>Startup: registration only</h2>
+<p>
+When Pi boots (or you run <code>pi -e ./</code>), it imports <code>index.ts</code> and calls
+the default export once, passing the <code>ExtensionAPI</code>:
+</p>
+
+<pre><code><span class="k">export default function</span> <span class="f">pam</span>(pi: ExtensionAPI) {
+  pi.<span class="f">registerCommand</span>(<span class="s">"pam"</span>, { ... });   <span class="c">// /pam, /pam high, /pam settings, /pam off</span>
+  pi.<span class="f">registerTool</span>({ name: <span class="s">"pam_oracle"</span>, ... });
+  pi.<span class="f">on</span>(<span class="s">"before_agent_start"</span>, ...);
+  pi.<span class="f">on</span>(<span class="s">"model_select"</span>, ...);
+  pi.<span class="f">on</span>(<span class="s">"thinking_level_select"</span>, ...);
+  pi.<span class="f">on</span>(<span class="s">"session_start"</span>, ...);
+  pi.<span class="f">on</span>(<span class="s">"session_tree"</span>, ...);
+  pi.<span class="f">on</span>(<span class="s">"session_shutdown"</span>, ...);
+}</code></pre>
+
+<p>
+Nothing else happens at import time. All real work is deferred to the
+<code>session_start</code> event. The closure state lives for the lifetime of the process:
+<code>modes</code> (the four configs), <code>activeMode</code>, and a handful of
+re-entrancy guards (<code>applyingMode</code>, <code>dialOpen</code>, <code>settingsOpen</code>).
+</p>
+
+<h2><span class="step">2</span>session_start: load settings, restore or apply a mode</h2>
+
+<pre><code>pi.<span class="f">on</span>(<span class="s">"session_start"</span>, <span class="k">async</span> (_event, ctx) =&gt; {
+  <span class="k">const</span> loaded = <span class="f">loadModeSettings</span>();      <span class="c">// 1. user file → bundled file → built-ins</span>
+  modes = loaded.modes;
+  <span class="f">refreshModeDisplays</span>(modes, ctx);       <span class="c">// 2. resolve pretty names from Pi's catalog</span>
+  <span class="f">bindTerminalShortcut</span>(ctx);             <span class="c">// 3. Ctrl+S opens the dial</span>
+  <span class="k">const</span> restored = <span class="f">restoreMode</span>(ctx);     <span class="c">// 4. look for saved state in the session</span>
+  ...
+  <span class="k">await</span> <span class="f">applyMode</span>(DEFAULT_MODE, ctx, { notify: <span class="k">false</span> });  <span class="c">// 5. else start at medium</span>
+});</code></pre>
+
+<h3>Settings resolution (settings.ts)</h3>
+<p><code>loadModeSettings()</code> starts from a deep clone of <code>DEFAULT_MODES</code>
+and layers the first settings file it finds on top:</p>
+<div class="flow"><b>~/.pi/agent/pam-settings.json</b> exists?  ──yes──▶ parse &amp; merge
+        │ no
+        ▼
+<b>&lt;package&gt;/settings.json</b> (bundled) exists? ──yes──▶ parse &amp; merge (read-only defaults)
+        │ no
+        ▼
+built-in <b>DEFAULT_MODES</b> + a warning</div>
+<p>
+Validation is per-field and forgiving: an invalid <code>thinking</code> level or a
+non-<code>alex/*</code> model id produces a warning toast and falls back to that field's
+default — a broken config never prevents Pam from loading. Fallback ids are appended
+and de-duplicated, and <code>display</code> is recomputed from the primary id.
+</p>
+
+<h3>Mode restore: the session remembers</h3>
+<p>
+Every time you change modes, Pam calls
+<code>pi.appendEntry("pam-mode-state", { mode })</code>. These custom entries are stored
+<em>inside the session file</em> and do not participate in LLM context. On
+<code>session_start</code>, <code>restoreMode()</code> walks the current session branch,
+takes the <em>last</em> such entry, and re-applies it. Three outcomes:
+</p>
+<ul>
+  <li>entry says <code>{ mode: "high" }</code> → re-apply high (silently, without re-persisting)</li>
+  <li>entry says <code>{ mode: null }</code> → user had run <code>/pam off</code>; stay off</li>
+  <li>no entry at all → fresh session; apply the default, <code>medium</code></li>
+</ul>
+<p class="muted">
+The <code>session_tree</code> handler does the same walk when you jump between branches
+of a session, so each branch keeps its own dial position.
+</p>
+
+<h2><span class="step">3</span>applyMode: how the model actually changes</h2>
+<p>This is the heart of the dial. When you pick a mode — via the dial, <code>/pam high</code>,
+or restore — <code>applyMode</code> runs:</p>
+
+<pre><code><span class="k">const</span> model = <span class="f">findModel</span>(ctx, mode.agent.ids);   <span class="c">// walk the fallback chain through</span>
+                                                <span class="c">// ctx.modelRegistry (provider "alex")</span>
+<span class="k">if</span> (!model) { <span class="c">/* toast: catalog missing this model, run `alex connect pi` */</span> }
+
+applyingMode = <span class="k">true</span>;                            <span class="c">// guard — see step 6</span>
+<span class="k">const</span> selected = <span class="k">await</span> pi.<span class="f">setModel</span>(<span class="f">withReasoning</span>(model));  <span class="c">// ① switch Pi's model</span>
+pi.<span class="f">setThinkingLevel</span>(mode.agent.thinking);                   <span class="c">// ② switch reasoning effort</span>
+activeMode = name;
+<span class="f">persistMode</span>(name);                              <span class="c">// ③ append "pam-mode-state" entry</span>
+<span class="f">updateStatus</span>(ctx);                              <span class="c">// ④ status line: pam:high</span>
+applyingMode = <span class="k">false</span>;</code></pre>
+
+<p>Key details:</p>
+<ul>
+  <li><code>findModel</code> tries each id in order — this is how
+  <code>alex/gpt-5.6-sol</code> falls back to <code>alex/openrouter/openai/gpt-5.6-sol</code>
+  when only the OpenRouter route is in the catalog.</li>
+  <li><code>withReasoning</code> forces the <code>reasoning</code> capability flag on, so
+  the thinking level actually takes effect.</li>
+  <li><code>pi.setModel</code> returns <code>false</code> if Pi has no credentials for the
+  model — Pam surfaces that as an error toast instead of half-switching.</li>
+</ul>
+
+<h2><span class="step">4</span>Every agent turn: prompt injection</h2>
+<p>
+Pam does not touch messages, sampling, or the agent loop. Its entire per-turn influence
+is one event handler:
+</p>
+<pre><code>pi.<span class="f">on</span>(<span class="s">"before_agent_start"</span>, (event) =&gt; {
+  <span class="k">if</span> (!activeMode) <span class="k">return</span>;
+  <span class="k">return</span> { systemPrompt: <span class="s">`${event.systemPrompt}\n\n${modes[activeMode].instructions}`</span> };
+});</code></pre>
+<p>
+Each mode's <code>instructions</code> string tells the model how hard to work — low says
+"work directly, keep exploration proportional"; ultra says "discover the system deeply,
+make architecture decisions explicitly, and use the Pam oracle as a genuine second
+opinion." That last part matters: <strong>the instructions are what teach the agent to
+call the oracle tool</strong> in the higher modes.
+</p>
+
+<h2><span class="step">5</span>Who handles tool calls</h2>
+<div class="who">
+  <div class="pi">
+    <h4>Pi's agent loop owns…</h4>
+    <ul>
+      <li>sending messages to the <em>agent</em> model</li>
+      <li>parsing tool-call requests from the response</li>
+      <li>executing built-in tools (read, bash, edit…)</li>
+      <li>dispatching <code>pam_oracle</code> calls to Pam's <code>execute</code> handler</li>
+      <li>feeding all tool results back to the model</li>
+    </ul>
+  </div>
+  <div class="pam">
+    <h4>Pam owns…</h4>
+    <ul>
+      <li>which model the loop talks to (<code>setModel</code>)</li>
+      <li>the mode instructions in the system prompt</li>
+      <li>the <code>pam_oracle</code> tool's implementation</li>
+      <li>the oracle's own, separate LLM request</li>
+      <li>UI: dial, settings, status line</li>
+    </ul>
+  </div>
+</div>
+<p>
+So when the agent decides to call <em>any</em> tool — including <code>pam_oracle</code> —
+it is Pi's loop that notices the tool-use block, looks up the registered tool, and invokes
+its <code>execute</code> function. Pam's tool is just one more entry in that registry,
+declared with a TypeBox schema:
+</p>
+<pre><code><span class="k">const</span> OracleParams = Type.<span class="f">Object</span>({
+  question: Type.<span class="f">String</span>({ ... }),          <span class="c">// the concrete thing to review</span>
+  context:  Type.<span class="f">Optional</span>(Type.<span class="f">String</span>({ ... })),  <span class="c">// code, constraints, evidence</span>
+});</code></pre>
+
+<h2><span class="step">6</span>The oracle: a second model inside one turn</h2>
+<p>
+When the agent calls <code>pam_oracle</code>, the <code>execute</code> handler makes a
+<strong>completely independent LLM request</strong> — different model, different thinking
+level, different system prompt, no tools, no session history:
+</p>
+
+<pre><code><span class="k">async</span> <span class="f">execute</span>(_id, params, signal, onUpdate, ctx) {
+  <span class="k">const</span> mode = modes[activeMode];                       <span class="c">// throws if no mode active</span>
+  <span class="k">const</span> model = <span class="f">findModel</span>(ctx, mode.oracle.ids);        <span class="c">// oracle's fallback chain</span>
+  <span class="k">const</span> auth = <span class="k">await</span> ctx.modelRegistry.<span class="f">getApiKeyAndHeaders</span>(oracleModel);
+
+  <span class="k">const</span> response = <span class="k">await</span> <span class="f">completeSimple</span>(oracleModel, {
+    systemPrompt: <span class="f">oracleSystemPrompt</span>(activeMode),       <span class="c">// "you are the independent oracle…"</span>
+    messages: [userMessage],                            <span class="c">// question + optional context only</span>
+  }, {
+    apiKey: auth.apiKey, headers: auth.headers,
+    reasoning: mode.oracle.thinking,                    <span class="c">// oracle's own effort level</span>
+    signal,                                             <span class="c">// user abort propagates</span>
+  });
+
+  <span class="k">return</span> { content: [{ type: <span class="s">"text"</span>, text }] };        <span class="c">// becomes the tool result</span>
+}</code></pre>
+
+<div class="flow"><em>one agent turn, high mode</em>
+
+user ──▶ <b>Pi agent loop</b> ──▶ agent model (<b>GPT-5.6 Sol</b>, xhigh)
+                │                    │
+                │                    └── tool call: pam_oracle("is this migration safe?", context)
+                │
+                ├──▶ Pam.execute ──▶ <b>completeSimple()</b> ──▶ oracle model (<b>Claude Fable 5</b>, high)
+                │                                              │
+                │        ◀── oracle's text answer ─────────────┘
+                │
+                └──▶ result fed back to agent model ──▶ agent reconciles &amp; continues</div>
+
+<p>
+The oracle system prompt pins its role: review on the merits, hunt false assumptions and
+missed edge cases, <em>don't pretend to inspect anything not included in the context</em>,
+give a decisive recommendation. Because the oracle sees only what the agent sends in
+<code>question</code>/<code>context</code>, the agent is instructed (via
+<code>promptGuidelines</code>) to include enough evidence for an independent judgment.
+</p>
+
+<div class="callout">
+This is the mixture-of-agents trick in miniature: in <strong>high</strong> mode, GPT-5.6 Sol
+does the work and Claude Fable 5 reviews it; in <strong>ultra</strong> the pair flips. The
+main session's model, history, and thinking budget are untouched by the oracle call — it is
+a pure side-channel consultation whose only artifact is the tool result text.
+</div>
+
+<h2><span class="step">7</span>Leaving a mode: the applyingMode guard</h2>
+<p>
+Pam deliberately steps aside when you take manual control. Pi fires
+<code>model_select</code> / <code>thinking_level_select</code> events for <em>every</em>
+model or effort change — including the ones Pam itself makes. The guard flag
+distinguishes the two:
+</p>
+<pre><code>pi.<span class="f">on</span>(<span class="s">"model_select"</span>, (_event, ctx) =&gt; {
+  <span class="k">if</span> (!applyingMode) <span class="f">clearMode</span>(ctx);   <span class="c">// user picked a model with /model or Ctrl+P</span>
+});                                     <span class="c">// → Pam deactivates, status line clears,</span>
+                                        <span class="c">//   { mode: null } persisted to the session</span></code></pre>
+<p>
+<code>/pam off</code> does the same explicitly, but leaves the currently selected model
+in place — turning Pam off is never a model change.
+</p>
+
+<h2><span class="step">8</span>The TUI layer</h2>
+<p>Three overlay components, all following Pi's
+<code>render(width): string[]</code> + <code>handleInput(data)</code> contract:</p>
+<table>
+<tr><th>Component</th><th>Opened by</th><th>What it does</th></tr>
+<tr><td><code>PamDial</code></td><td><code>Ctrl+S</code> or <code>/pam</code></td>
+<td>The animated four-stop dial. A 90&nbsp;ms <code>setInterval</code> drives the electric
+border and text sheen (all ANSI styling composed per frame in <code>render</code>).
+Enter applies a mode, <code>s</code> jumps to settings, Escape cancels.</td></tr>
+<tr><td><code>PamSettingsMenu</code></td><td><code>/pam settings</code> or <code>s</code> from the dial</td>
+<td>Lists all eight tier×role slots (4 modes × agent/oracle). Enter opens the picker for
+the highlighted slot.</td></tr>
+<tr><td><code>PamModelPicker</code></td><td>from the settings menu</td>
+<td>Fuzzy-searches the live <code>alex/*</code> catalog
+(<code>ctx.modelRegistry.getAvailable()</code>). Saving writes
+<code>~/.pi/agent/pam-settings.json</code> immediately; if you changed the <em>active</em>
+tier's agent, Pam hot-swaps the running session's model on the spot.</td></tr>
+</table>
+<p class="muted">
+Both entry points check <code>ctx.isIdle()</code> first — the dial refuses to open
+mid-turn, because swapping models while the agent is streaming would tear the turn.
+Outside the TUI (<code>pi -p</code>, RPC mode) the dial degrades to text: mode names via
+<code>/pam &lt;mode&gt;</code> and a printed settings summary.
+</p>
+
+<h2><span class="step">9</span>State &amp; persistence: the full map</h2>
+<table>
+<tr><th>What</th><th>Where</th><th>Lifetime</th></tr>
+<tr><td>Active mode</td><td><code>pam-mode-state</code> custom entries in the session file</td>
+<td>Per session branch; restored on resume and branch switch</td></tr>
+<tr><td>Model/effort config for the four tiers</td><td><code>~/.pi/agent/pam-settings.json</code></td>
+<td>Global, survives package updates; created on first save</td></tr>
+<tr><td>Shipped defaults</td><td><code>settings.json</code> inside the package</td>
+<td>Read-only; used until a user file exists</td></tr>
+<tr><td>Mode instructions in context</td><td>System prompt, re-injected every turn</td>
+<td>Only while a mode is active — never stored in history</td></tr>
+</table>
+
+<h2><span class="step">10</span>When a model doesn't respond</h2>
+<p>There are three distinct failure layers, and each has a different owner:</p>
+
+<h3>1. Model missing from the catalog — Pam's fallback chain</h3>
+<p>
+Pam's <code>ids</code> arrays are a <em>resolution-time</em> fallback: <code>findModel</code>
+walks the list against Pi's model registry and uses the first id that exists. This handles
+"the direct route isn't in your catalog, but the OpenRouter route is." If <em>none</em>
+resolve, Pam refuses to switch and tells you to refresh the catalog
+(<code>alex connect pi</code>). For the oracle, the same walk happens at call time, and a
+miss makes the tool call fail with the same message.
+</p>
+
+<h3>2. Agent model fails mid-request — Pi's loop owns it</h3>
+<p>
+Once <code>pi.setModel</code> has succeeded, Pam is out of the request path. If the agent
+model times out, errors, or hits a rate limit during a turn, that failure surfaces through
+Pi's normal error handling. <strong>Pam does not retry or hot-swap to a fallback model
+mid-turn</strong> — the <code>ids</code> chain is not a runtime failover. Deliberately so:
+silently switching models mid-conversation would change the quality tier you explicitly
+dialed in.
+</p>
+
+<h3>3. Oracle fails — the agent continues without it</h3>
+<p>
+The oracle call is wrapped in the tool contract: <code>completeSimple</code> returning
+<code>stopReason: "error"</code> or <code>"aborted"</code>, empty text, missing auth — all
+become a <em>failed tool call</em>, not a crashed turn. Pi feeds the error text back to the
+agent model as the tool result, and the agent does what agents do with failed tools:
+acknowledges it and proceeds on its own judgment. A dead oracle degrades the second
+opinion, never the session. Pressing Escape mid-consult propagates the abort
+<code>signal</code> into the oracle request and cancels it cleanly.
+</p>
+
+<div class="callout key">
+<strong>The real takeover layer is Alex itself.</strong> Because every Pam model id is an
+<code>alex/*</code> route, the request goes through the local Alex proxy — and Alex bonds
+multiple subscriptions and fails over automatically when one hits a rate limit or logs
+out (with a Telegram alert to re-auth from your phone). So "GPT-5.6 Sol doesn't respond
+because your OpenAI sub hit its five-hour cap" is typically absorbed <em>below</em> Pam:
+Alex reroutes to a bonded account and the model id you dialed keeps answering. Pam
+handles <em>which</em> model should be asked; Alex handles <em>keeping that model
+reachable</em>.
+</div>
+
+<p class="muted" style="margin-top:48px">
+Source: <a href="https://github.com/madhavajay/pam">github.com/madhavajay/pam</a> ·
+install with <code>pi install npm:@madhavajay/pam</code> ·
+works best with <a href="https://madhavajay.github.io/alex/">Alex</a>.
+</p>
+
+</main>
+</body>
+</html>
